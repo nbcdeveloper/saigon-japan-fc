@@ -3,6 +3,8 @@ import { supabase } from '../supabase'
 
 const MONTHS = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月']
 const YEAR = new Date().getFullYear()
+// 部費の年度タブ：2026年（運用開始）から来年分まで。12月に翌年分を集めるため、来年のタブも常に用意する
+const YEARS = Array.from({ length: YEAR + 2 - 2026 }, (_, i) => 2026 + i)
 
 // UTCではなくローカル時間（ベトナム時間）基準で「今日」の日付文字列を作る
 const todayLocalStr = () => {
@@ -11,27 +13,31 @@ const todayLocalStr = () => {
 }
 
 export default function AdminPayments({ members }) {
-  const [dues, setDues] = useState({})
+  const [duesByYear, setDuesByYear] = useState({}) // 年ごとの入金データ { 2026: {...}, 2027: {...} }
   const [uniforms, setUniforms] = useState({})
   const [loading, setLoading] = useState(true)
   const [subTab, setSubTab] = useState('dues')
+  const [year, setYear] = useState(YEAR)
+  const dues = duesByYear[year] || {}
+  const duesLoaded = !!duesByYear[year]
+  const updateDues = (updater) => setDuesByYear(prev => ({ ...prev, [year]: updater(prev[year] || {}) }))
 
   useEffect(() => {
     if (members.length > 0) {
-      fetchDues()
+      fetchDues(year)
       fetchUniforms()
     }
-  }, [members])
+  }, [members, year])
 
-  const fetchDues = async () => {
-    const { data } = await supabase.from('dues').select('*').eq('year', YEAR)
+  const fetchDues = async (targetYear) => {
+    const { data } = await supabase.from('dues').select('*').eq('year', targetYear)
     if (data) {
       const map = {}
       data.forEach(d => {
         if (!map[d.member_id]) map[d.member_id] = {}
         map[d.member_id][d.month] = { paid: d.paid, id: d.id }
       })
-      setDues(map)
+      setDuesByYear(prev => ({ ...prev, [targetYear]: map }))
     }
     setLoading(false)
   }
@@ -46,18 +52,19 @@ export default function AdminPayments({ members }) {
   }
 
   const toggleDues = async (memberId, month) => {
+    if (!duesByYear[year]) return // 読み込み前は操作しない（既存の入金済みデータと二重登録になるのを防ぐ）
     const existing = dues[memberId]?.[month]
     if (existing) {
       const newPaid = !existing.paid
       await supabase.from('dues').update({ paid: newPaid, paid_at: newPaid ? todayLocalStr() : null }).eq('id', existing.id)
-      setDues(prev => ({
+      updateDues(prev => ({
         ...prev,
         [memberId]: { ...prev[memberId], [month]: { ...existing, paid: newPaid } }
       }))
     } else {
-      const { data } = await supabase.from('dues').insert({ member_id: memberId, year: YEAR, month, paid: true, paid_at: todayLocalStr() }).select().single()
+      const { data } = await supabase.from('dues').insert({ member_id: memberId, year, month, paid: true, paid_at: todayLocalStr() }).select().single()
       if (data) {
-        setDues(prev => ({
+        updateDues(prev => ({
           ...prev,
           [memberId]: { ...(prev[memberId] || {}), [month]: { paid: true, id: data.id } }
         }))
@@ -98,7 +105,7 @@ export default function AdminPayments({ members }) {
   return (
     <div>
       <div style={{ display: 'flex', gap: '0', marginBottom: '16px', borderBottom: '1px solid #e0dbd5' }}>
-        <button style={subTabStyle('dues')} onClick={() => setSubTab('dues')}>💴 部費入金確認（{YEAR}年）</button>
+        <button style={subTabStyle('dues')} onClick={() => setSubTab('dues')}>💴 部費入金確認（{year}年）</button>
         <button style={subTabStyle('uniforms')} onClick={() => setSubTab('uniforms')}>👕 ユニフォーム代徴収</button>
       </div>
 
@@ -107,6 +114,16 @@ export default function AdminPayments({ members }) {
         <div style={{ background: 'white', borderRadius: '10px', padding: '18px 22px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
           <div style={{ fontSize: '12px', color: '#8a7f7a', marginBottom: '12px' }}>
             月をクリックして入金済み（緑）↔ 未入金を切替。都度払いの方は「－」表示。
+          </div>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '12px' }}>
+            <span style={{ fontSize: '12px', color: '#8a7f7a', fontWeight: '600' }}>年度</span>
+            {YEARS.map(y => (
+              <button key={y} onClick={() => setYear(y)}
+                style={{ padding: '6px 16px', borderRadius: '6px', fontSize: '13px', fontWeight: '700', cursor: 'pointer', border: y === year ? '1.5px solid #2a2220' : '1.5px solid #e0dbd5', background: y === year ? '#2a2220' : 'white', color: y === year ? '#e8c84a' : '#8a7f7a' }}>
+                {y}年
+              </button>
+            ))}
+            {!duesLoaded && <span style={{ fontSize: '12px', color: '#8a7f7a' }}>読み込み中...</span>}
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', minWidth: '900px' }}>
