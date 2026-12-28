@@ -1,5 +1,6 @@
 import { useState, useEffect, Fragment } from 'react'
 import { supabase } from '../supabase'
+import { fetchAllRows } from '../fetchAllRows'
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
 
@@ -108,7 +109,7 @@ export default function Schedule() {
   const belongsToEvent = (member, category) => category === 'joint' || member.team === category || !!member.dual_team
 
   const fetchAttendanceData = async (eventIds, allMembers, allEvents) => {
-    const { data } = await supabase.from('attendance').select('*').in('event_id', eventIds)
+    const { data } = await fetchAllRows('attendance', '*', q => q.in('event_id', eventIds).order('created_at'))
     if (data) {
       const eventsById = {}
       allEvents.forEach(e => { eventsById[e.id] = e })
