@@ -3,6 +3,12 @@ import { supabase } from '../supabase'
 
 const th = { background: '#2a2220', color: '#e8c84a', padding: '9px 12px', textAlign: 'left', fontSize: '12px', fontFamily: "'Bebas Neue', sans-serif", letterSpacing: '1px' }
 
+// UTCではなくローカル時間（ベトナム時間）基準で「今日」の日付文字列を作る
+const todayLocalStr = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 export default function Attendance() {
   const [members, setMembers] = useState([])
   const [events, setEvents] = useState([])
@@ -10,6 +16,7 @@ export default function Attendance() {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('all')
   const [eventFilter, setEventFilter] = useState('all')
+  const [year, setYear] = useState(parseInt(todayLocalStr().slice(0, 4)))
 
   useEffect(() => { fetchAll() }, [])
 
@@ -25,9 +32,12 @@ export default function Attendance() {
     setLoading(false)
   }
 
+  const today = todayLocalStr()
+  // 年度（1月〜12月）で区切る。今日より先の予定は、まだ行われていないので数えない
   const filteredEvents = events.filter(e => {
-    if (eventFilter === 'match') return ['公式戦','フレンドリー','カップ戦','遠征'].includes(e.event_type)
-    if (eventFilter === 'practice') return e.event_type === '練習' || e.event_type === '合同練習'
+    if (!e.event_date || e.event_date.slice(0, 4) !== String(year) || e.event_date > today) return false
+    if (eventFilter === 'match') return ['練習試合', 'SEFA 11S', '公式試合', 'Ojin Cup', '公式戦', 'フレンドリー', 'カップ戦', '遠征'].includes(e.event_type)
+    if (eventFilter === 'practice') return ['トレーニング', '練習', '合同練習'].includes(e.event_type)
     return true
   })
 
@@ -40,6 +50,9 @@ export default function Attendance() {
     const present = attendance.filter(a => a.member_id === member.id && memberEvents.map(e => e.id).includes(a.event_id) && a.status === 'present').length
     return { rate: Math.round((present / memberEvents.length) * 100), present, total: memberEvents.length }
   }
+
+  // 年の切替ボタン用: 今年と、イベントが登録されている年
+  const years = Array.from(new Set([parseInt(todayLocalStr().slice(0, 4)), ...events.map(e => parseInt((e.event_date || '').slice(0, 4))).filter(y => y > 2000)])).sort((a, b) => b - a)
 
   const filteredMembers = members.filter(m => filter === 'all' || m.team === filter)
   const membersWithRate = filteredMembers.map(m => ({ ...m, ...calcRate(m) })).sort((a, b) => b.rate - a.rate)
@@ -59,6 +72,13 @@ export default function Attendance() {
     borderColor: filter === val ? (val === 'u40' ? '#7b5ea7' : val === 'o40' ? '#2a5fa5' : '#2a2220') : '#ccc',
     background: filter === val ? (val === 'u40' ? '#7b5ea7' : val === 'o40' ? '#2a5fa5' : '#2a2220') : 'transparent',
     color: filter === val ? 'white' : '#8a7f7a',
+  })
+
+  const yearStyle = (y) => ({
+    padding: '6px 16px', borderRadius: '20px', fontSize: '12.5px', fontWeight: '700', cursor: 'pointer', border: '2px solid',
+    borderColor: year === y ? '#e8c84a' : '#ccc',
+    background: year === y ? '#e8c84a' : 'transparent',
+    color: year === y ? '#2a2220' : '#8a7f7a',
   })
 
   const AttendList = ({ list, color, title }) => (
@@ -90,6 +110,12 @@ export default function Attendance() {
 
       <div style={{ display: 'flex', gap: '10px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
         <div style={{ display: 'flex', gap: '6px' }}>
+          {years.map(y => (
+            <div key={y} style={yearStyle(y)} onClick={() => setYear(y)}>{y}年</div>
+          ))}
+        </div>
+        <div style={{ fontSize: '11.5px', color: '#8a7f7a' }}>1月〜12月の集計（今日までのイベントが対象）</div>
+        <div style={{ display: 'flex', gap: '6px' }}>
           <div style={tabStyle('all')} onClick={() => setFilter('all')}>全員</div>
           <div style={tabStyle('u40')} onClick={() => setFilter('u40')}>U-40</div>
           <div style={tabStyle('o40')} onClick={() => setFilter('o40')}>O-40</div>
@@ -104,6 +130,7 @@ export default function Attendance() {
 
       {loading ? <div style={{ color: '#8a7f7a', fontSize: '13px' }}>読み込み中...</div> : (
         <>
+          {filteredEvents.length === 0 && <div style={{ color: '#8a7f7a', fontSize: '13px', marginBottom: '14px' }}>この年は、まだ集計できるイベントがありません</div>}
           <div className="grid-3col" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '14px', marginBottom: '20px' }}>
             <div style={{ background: 'white', borderRadius: '10px', padding: '16px 18px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)', borderTop: '3px solid #e8c84a' }}>
               {filter === 'all' ? (
