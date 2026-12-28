@@ -4,7 +4,7 @@ import { supabase } from '../supabase'
 
 const navItems = [
   { path: '/', icon: '⚽', label: 'ダッシュボード' },
-  { path: '/sefa', icon: '/sefa-logo.png', label: 'SEFA S11' },
+  { path: '/sefa', icon: '/sefa-logo.png', label: 'SEFA' },
   { path: '/schedule', icon: '📅', label: 'スケジュール' },
   { path: '/results', icon: '🏆', label: '試合結果' },
   { path: '/members', icon: '👥', label: 'メンバー' },

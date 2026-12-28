@@ -44,18 +44,21 @@ export default function Sefa() {
   const [sefaStandings, setSefaStandings] = useState([])
   const [sefaTopScorers, setSefaTopScorers] = useState([])
   const [upcomingEvents, setUpcomingEvents] = useState([])
+  const [seasons, setSeasons] = useState([])
+  const [seasonId, setSeasonId] = useState(null)
 
   useEffect(() => { fetchAll() }, [])
 
   const fetchAll = async () => {
     const today = todayLocalStr()
-    const [{ data: m }, { data: g }, { data: mem }, { data: st }, { data: sc }, { data: ev }] = await Promise.all([
+    const [{ data: m }, { data: g }, { data: mem }, { data: st }, { data: sc }, { data: ev }, { data: se }] = await Promise.all([
       supabase.from('matches').select('*').eq('match_type', 'SEFA 11S').order('match_date', { ascending: false }),
       supabase.from('goals').select('*'),
       supabase.from('profiles').select('id, name, team'),
       supabase.from('sefa_standings').select('*'),
       supabase.from('sefa_top_scorers').select('*').order('goals', { ascending: false }),
       supabase.from('events').select('*').eq('event_type', 'SEFA 11S').gte('event_date', today).order('event_date'),
+      supabase.from('sefa_seasons').select('*').order('start_date', { ascending: false }),
     ])
     if (m) setMatches(m)
     if (g) setGoals(g)
@@ -63,11 +66,26 @@ export default function Sefa() {
     if (st) setSefaStandings(st)
     if (sc) setSefaTopScorers(sc)
     if (ev) setUpcomingEvents(ev)
+    // 初期表示は「開始日を過ぎた、いちばん新しいシーズン」（なければ最新のシーズン）
+    if (se && se.length > 0) {
+      setSeasons(se)
+      const current = se.find(s => s.start_date <= today) || se[0]
+      setSeasonId(current.id)
+    }
     setLoading(false)
   }
 
+  // 表示するシーズン（シーズンが未登録の間は、従来どおり全件を表示する）
+  const season = seasons.find(s => s.id === seasonId) || null
+  const inSeason = (dateStr) => !season || (dateStr >= season.start_date && (!season.end_date || dateStr <= season.end_date))
+  const seasonTitle = season ? season.title : 'SEFA'
+  const seasonStandings = season ? sefaStandings.filter(s => s.season_id === season.id) : sefaStandings
+  const seasonScorers = season ? sefaTopScorers.filter(s => s.season_id === season.id) : sefaTopScorers
+  const seasonMatches = matches.filter(m => inSeason(m.match_date))
+  const seasonEvents = upcomingEvents.filter(e => inSeason(e.event_date))
+
   // 勝点（勝×3＋分×1）→得失点差→得点数の順で順位表を並び替え
-  const sortedStandings = [...sefaStandings].sort((a, b) => {
+  const sortedStandings = [...seasonStandings].sort((a, b) => {
     const pa = a.won * 3 + a.drawn, pb = b.won * 3 + b.drawn
     if (pb !== pa) return pb - pa
     const gda = a.gf - a.ga, gdb = b.gf - b.ga
@@ -78,7 +96,7 @@ export default function Sefa() {
   // 結果（SJFC自チーム）: match_type='SEFA 11S'のうち、U-40・O-40それぞれ最新1件のみ
   // （matchesはmatch_date降順で取得済みなので、各チームの先頭が最新）
   const latestByTeam = ['u40', 'o40']
-    .map(team => matches.find(m => m.team === team))
+    .map(team => seasonMatches.find(m => m.team === team))
     .filter(Boolean)
 
   const MatchResultCard = (m) => {
@@ -118,7 +136,7 @@ export default function Sefa() {
   if (loading) {
     return (
       <div style={{ fontFamily: "'Noto Sans JP', sans-serif" }}>
-        <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '28px', letterSpacing: '2px', color: '#2a2220', marginBottom: '20px' }}>SEFA S11 2026</div>
+        <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '28px', letterSpacing: '2px', color: '#2a2220', marginBottom: '20px' }}>SEFA</div>
         <div style={{ color: '#8a7f7a', fontSize: '13px' }}>読み込み中...</div>
       </div>
     )
@@ -128,8 +146,17 @@ export default function Sefa() {
     <div style={{ fontFamily: "'Noto Sans JP', sans-serif" }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
         <img src="/sefa-logo.png" alt="SEFA S11" style={{ width: '44px', height: '44px', objectFit: 'contain' }} />
-        <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '28px', letterSpacing: '2px', color: '#2a2220' }}>SEFA S11 2026</div>
+        <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '28px', letterSpacing: '2px', color: '#2a2220' }}>{seasonTitle}</div>
       </div>
+
+      {/* シーズン切替（2つ以上あるときだけ表示） */}
+      {seasons.length > 1 && (
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
+          {seasons.map(s => (
+            <button key={s.id} onClick={() => setSeasonId(s.id)} style={{ padding: '6px 14px', borderRadius: '16px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: '700', fontFamily: "'Noto Sans JP', sans-serif", background: s.id === seasonId ? '#2a2220' : 'white', color: s.id === seasonId ? '#e8c84a' : '#2a2220', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>{s.title}</button>
+          ))}
+        </div>
+      )}
 
       {/* 大会概要・ルールへのリンク */}
       <Link to="/sefa/info" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', background: 'white', borderRadius: '10px', padding: '14px 20px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)', textDecoration: 'none', color: '#2a2220', marginBottom: '20px' }}>
@@ -140,12 +167,12 @@ export default function Sefa() {
       {/* 試合予定（SJFC自チーム） */}
       <div style={{ marginBottom: '20px' }}>
         <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '17px', letterSpacing: '1px', color: '#2a2220', marginBottom: '12px' }}>📅 試合予定（Saigon Japan FC）</div>
-        {upcomingEvents.length === 0 ? (
+        {seasonEvents.length === 0 ? (
           <div style={{ background: 'white', borderRadius: '10px', padding: '16px 20px', color: '#8a7f7a', fontSize: '13px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
             予定されている試合はありません
           </div>
         ) : (
-          upcomingEvents.map(ev => (
+          seasonEvents.map(ev => (
             <div key={ev.id} style={{ background: 'white', borderRadius: '10px', padding: '14px 18px', marginBottom: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)', display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
               {catBadge(ev.category)}
               <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '15px', color: '#2a2220' }}>{ev.event_date.replace(/-/g, '/')}</div>
@@ -199,11 +226,11 @@ export default function Sefa() {
       {/* 得点ランキング */}
       <div style={{ background: 'white', borderRadius: '10px', padding: '18px 22px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
         <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '17px', letterSpacing: '1px', color: '#2a2220', marginBottom: '12px' }}>⚽ 得点ランキング</div>
-        {sefaTopScorers.length === 0 ? <div style={{ color: '#8a7f7a', fontSize: '12px' }}>まだ得点ランキングが登録されていません</div> : (
+        {seasonScorers.length === 0 ? <div style={{ color: '#8a7f7a', fontSize: '12px' }}>まだ得点ランキングが登録されていません</div> : (
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
             <thead><tr>{['順位', '選手', 'チーム', '得点'].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
             <tbody>
-              {sefaTopScorers.map((s, i) => {
+              {seasonScorers.map((s, i) => {
                 const style = sjfcTeamStyle(s.team_name)
                 const medals = ['🥇', '🥈', '🥉']
                 return (
