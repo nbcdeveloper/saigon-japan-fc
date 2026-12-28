@@ -97,6 +97,11 @@ export default function Admin() {
   const [sefaScorerModal, setSefaScorerModal] = useState(false)
   const [editSefaScorer, setEditSefaScorer] = useState(null)
   const [sefaScorerForm, setSefaScorerForm] = useState({ player_name: '', team_name: '', goals: 0, sort_order: 0 })
+  // SEFAのシーズン（秋・春など）。順位表・得点ランキングはシーズンごとに管理する
+  const [sefaSeasons, setSefaSeasons] = useState([])
+  const [adminSeasonId, setAdminSeasonId] = useState(null)
+  const [seasonForm, setSeasonForm] = useState({ title: '', start_date: '', end_date: '' })
+  useEffect(() => { fetchSefaSeasons() }, [])
 
   // Sponsors
   const [sponsors, setSponsors] = useState([])
@@ -343,7 +348,51 @@ export default function Admin() {
     fetchOrgChart()
   }
 
-  // SEFA S11 2026 順位表
+  // SEFAシーズンの切替・編集・追加
+  const seasonInputStyle = { padding: '6px 8px', border: '1.5px solid #ddd', borderRadius: '6px', fontSize: '13px', fontFamily: "'Noto Sans JP', sans-serif" }
+
+  const selectAdminSeason = (id, list) => {
+    const s = (list || sefaSeasons).find(x => x.id === id)
+    setAdminSeasonId(id)
+    if (s) setSeasonForm({ title: s.title, start_date: s.start_date, end_date: s.end_date || '' })
+  }
+
+  const fetchSefaSeasons = async (keepId) => {
+    const { data } = await supabase.from('sefa_seasons').select('*').order('start_date', { ascending: false })
+    if (data) {
+      setSefaSeasons(data)
+      const target = data.find(x => x.id === keepId) || data[0]
+      if (target) selectAdminSeason(target.id, data)
+    }
+  }
+
+  const saveSefaSeason = async () => {
+    if (!adminSeasonId) return
+    if (!seasonForm.title || !seasonForm.start_date) return alert('名前と開始日は必須です')
+    const { error } = await supabase.from('sefa_seasons').update({
+      title: seasonForm.title,
+      start_date: seasonForm.start_date,
+      end_date: seasonForm.end_date || null,
+    }).eq('id', adminSeasonId)
+    if (error) return alert('保存に失敗しました: ' + error.message)
+    fetchSefaSeasons(adminSeasonId)
+  }
+
+  const addSefaSeason = async () => {
+    const title = window.prompt('新しいシーズンの名前（例: SEFA 11s Autumn 2027）')
+    if (!title) return
+    const start = window.prompt('開始日（例: 2027-09-18）')
+    if (!start || !/^\d{4}-\d{2}-\d{2}$/.test(start)) return alert('開始日は 2027-09-18 の形式で入力してください')
+    const { data, error } = await supabase.from('sefa_seasons').insert({ code: 'season-' + start, title, start_date: start }).select().single()
+    if (error) return alert('追加に失敗しました: ' + error.message)
+    fetchSefaSeasons(data.id)
+  }
+
+  const adminSeason = sefaSeasons.find(x => x.id === adminSeasonId) || null
+  const adminStandings = adminSeason ? sefaStandings.filter(s => s.season_id === adminSeason.id) : sefaStandings
+  const adminTopScorers = adminSeason ? sefaTopScorers.filter(s => s.season_id === adminSeason.id) : sefaTopScorers
+
+  // SEFA 順位表（選んでいるシーズン分）
   const fetchSefaStandings = async () => {
     const { data } = await supabase.from('sefa_standings').select('*').order('sort_order')
     if (data) setSefaStandings(data)
@@ -351,7 +400,7 @@ export default function Admin() {
 
   const openAddStanding = () => {
     setEditStanding(null)
-    const maxOrder = sefaStandings.length > 0 ? Math.max(...sefaStandings.map(s => s.sort_order || 0)) : 0
+    const maxOrder = adminStandings.length > 0 ? Math.max(...adminStandings.map(s => s.sort_order || 0)) : 0
     setStandingForm({ team_name: '', played: 0, won: 0, drawn: 0, lost: 0, gf: 0, ga: 0, sort_order: maxOrder + 1 })
     setStandingModal(true)
   }
@@ -378,7 +427,7 @@ export default function Admin() {
     if (editStanding) {
       await supabase.from('sefa_standings').update(payload).eq('id', editStanding.id)
     } else {
-      await supabase.from('sefa_standings').insert(payload)
+      await supabase.from('sefa_standings').insert({ ...payload, season_id: adminSeasonId })
     }
     setStandingModal(false)
     fetchSefaStandings()
@@ -398,7 +447,7 @@ export default function Admin() {
 
   const openAddSefaScorer = () => {
     setEditSefaScorer(null)
-    const maxOrder = sefaTopScorers.length > 0 ? Math.max(...sefaTopScorers.map(s => s.sort_order || 0)) : 0
+    const maxOrder = adminTopScorers.length > 0 ? Math.max(...adminTopScorers.map(s => s.sort_order || 0)) : 0
     setSefaScorerForm({ player_name: '', team_name: '', goals: 0, sort_order: maxOrder + 1 })
     setSefaScorerModal(true)
   }
@@ -421,7 +470,7 @@ export default function Admin() {
     if (editSefaScorer) {
       await supabase.from('sefa_top_scorers').update(payload).eq('id', editSefaScorer.id)
     } else {
-      await supabase.from('sefa_top_scorers').insert(payload)
+      await supabase.from('sefa_top_scorers').insert({ ...payload, season_id: adminSeasonId })
     }
     setSefaScorerModal(false)
     fetchSefaTopScorers()
@@ -760,7 +809,7 @@ export default function Admin() {
     ['members', '👥 メンバー'],
     ...(canViewContacts ? [['entries', pendingEntries > 0 ? `\u{1F4DD} 入部申請（${pendingEntries}）` : '\u{1F4DD} 入部申請']] : []),
     ['matches', '🏆 試合結果'],
-    ['sefa', '⚽ SEFA S11'],
+    ['sefa', '⚽ SEFA'],
     ['payments', '💴 部費'],
     ['jersey', '👕 背番号'],
     ['sponsors', '🤝 協賛'],
@@ -854,7 +903,7 @@ export default function Admin() {
       const cascade = nameChanged ? (MASTER_CASCADE[category] || []) : []
       let msg = `「${m.value}」を「${newValue}」に変更します。\n登録済みのスケジュール・試合結果で使われている「${m.value}」も、すべて「${newValue}」に更新されます。`
       if (category === 'event_type' && MASTER_HARDCODED_EVENT_TYPES.includes(m.value)) {
-        msg += `\n\n⚠️「${m.value}」はサイトの一部画面（SEFA S11ページ・試合結果の種別など）が名称で直接参照している種別です。名前を変えると、それらの画面の表示に影響する場合があります。本当に変更しますか？`
+        msg += `\n\n⚠️「${m.value}」はサイトの一部画面（SEFAページ・試合結果の種別など）が名称で直接参照している種別です。名前を変えると、それらの画面の表示に影響する場合があります。本当に変更しますか？`
       }
       if (nameChanged && !window.confirm(msg)) return
       setBusy(true)
@@ -1124,6 +1173,25 @@ export default function Admin() {
             SEFA公式発表の最新の順位表・得点ランキングを、ここで手入力して公開ページに反映します。自チームの試合結果はいつも通り「🏆 試合結果」タブから登録してください（種別を「SEFA 11S」にすると、SEFAページの「結果」欄に自動で表示されます）。
           </div>
 
+          {/* シーズンの切替・設定 */}
+          {sefaSeasons.length > 0 && (
+            <div style={{ marginBottom: '24px' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '10px' }}>
+                {sefaSeasons.map(se => (
+                  <button key={se.id} style={btn(se.id === adminSeasonId ? '#2a2220' : 'white', se.id === adminSeasonId ? '#e8c84a' : '#2a2220', { border: '1.5px solid #ddd', padding: '5px 14px', fontSize: '12px', borderRadius: '16px' })} onClick={() => selectAdminSeason(se.id)}>{se.title}</button>
+                ))}
+                <button style={btn('#e8c84a', '#2a2220', { padding: '5px 12px', fontSize: '12px' })} onClick={addSefaSeason}>＋ 新しいシーズン</button>
+              </div>
+              <div style={{ background: 'white', borderRadius: '10px', padding: '12px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)', display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <label style={{ fontSize: '11.5px', color: '#8a7f7a' }}>名前<br /><input style={{ ...seasonInputStyle, width: '220px' }} value={seasonForm.title} onChange={e => setSeasonForm({ ...seasonForm, title: e.target.value })} /></label>
+                <label style={{ fontSize: '11.5px', color: '#8a7f7a' }}>開始日<br /><input type="date" style={seasonInputStyle} value={seasonForm.start_date} onChange={e => setSeasonForm({ ...seasonForm, start_date: e.target.value })} /></label>
+                <label style={{ fontSize: '11.5px', color: '#8a7f7a' }}>終了日（未定なら空欄）<br /><input type="date" style={seasonInputStyle} value={seasonForm.end_date} onChange={e => setSeasonForm({ ...seasonForm, end_date: e.target.value })} /></label>
+                <button style={btn('#2a2220', '#e8c84a', { padding: '7px 16px', fontSize: '12px' })} onClick={saveSefaSeason}>保存</button>
+              </div>
+              <div style={{ fontSize: '11px', color: '#8a7f7a', marginTop: '8px', lineHeight: 1.6 }}>※ 下の順位表・得点ランキングは、選んでいるシーズンのものです。試合結果は、試合の日付がこのシーズンの期間内なら、自動でそのシーズンに表示されます。公開ページの初期表示は、開始日を過ぎたシーズンのうち、いちばん新しいものです。</div>
+            </div>
+          )}
+
           {/* 順位表管理 */}
           <div style={{ marginBottom: '24px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
@@ -1139,8 +1207,8 @@ export default function Admin() {
                     ))}</tr>
                   </thead>
                   <tbody>
-                    {sefaStandings.length === 0 && <tr><td colSpan={8} style={{ padding: '16px', textAlign: 'center', color: '#8a7f7a' }}>データがありません</td></tr>}
-                    {sefaStandings.map(s => (
+                    {adminStandings.length === 0 && <tr><td colSpan={8} style={{ padding: '16px', textAlign: 'center', color: '#8a7f7a' }}>データがありません</td></tr>}
+                    {adminStandings.map(s => (
                       <tr key={s.id} style={{ borderBottom: '1px solid #f0ebe5' }}>
                         <td style={{ padding: '7px 10px', fontWeight: '600', whiteSpace: 'nowrap' }}>{s.team_name}</td>
                         <td style={{ padding: '7px 10px' }}>{s.played}</td>
@@ -1179,8 +1247,8 @@ export default function Admin() {
                     ))}</tr>
                   </thead>
                   <tbody>
-                    {sefaTopScorers.length === 0 && <tr><td colSpan={4} style={{ padding: '16px', textAlign: 'center', color: '#8a7f7a' }}>データがありません</td></tr>}
-                    {sefaTopScorers.map(s => (
+                    {adminTopScorers.length === 0 && <tr><td colSpan={4} style={{ padding: '16px', textAlign: 'center', color: '#8a7f7a' }}>データがありません</td></tr>}
+                    {adminTopScorers.map(s => (
                       <tr key={s.id} style={{ borderBottom: '1px solid #f0ebe5' }}>
                         <td style={{ padding: '7px 10px', fontWeight: '600', whiteSpace: 'nowrap' }}>{s.player_name}</td>
                         <td style={{ padding: '7px 10px', color: '#8a7f7a', whiteSpace: 'nowrap' }}>{s.team_name}</td>
