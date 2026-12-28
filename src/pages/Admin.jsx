@@ -186,7 +186,7 @@ export default function Admin() {
 
   const fetchMembers = async () => {
     const { data } = await supabase.from('profiles').select('*').order('team').order('name')
-    if (data) setMembers(data)
+    if (data) setMembers([...data].sort((a, b) => (a.status === 'left') - (b.status === 'left'))) // 退会者は末尾にまとめる
   }
 
   const fetchEvents = async () => {
@@ -722,7 +722,7 @@ export default function Admin() {
   const updateScorer = (i, field, value) => setScorerInputs(scorerInputs.map((s, idx) => idx === i ? { ...s, [field]: value } : s))
   // 得点者・アシスト選手候補：メインチームが一致する選手 ＋ 兼務フラグが立っている選手（他チーム所属でも選択可）
   const scorerCandidates = (team) => members
-    .filter(m => m.team === team || m.dual_team)
+    .filter(m => (m.team === team || m.dual_team) && (m.status !== 'left' || scorerInputs.some(s => s.member_id === m.id || s.assist_member_id === m.id)))
     .sort((a, b) => (a.team === team ? 0 : 1) - (b.team === team ? 0 : 1))
 
   const teamBadge = (team) => (
@@ -949,7 +949,7 @@ export default function Admin() {
       {tab === 'members' && (
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-            <div style={{ fontSize: '13px', color: '#8a7f7a' }}>全{members.length}名</div>
+            <div style={{ fontSize: '13px', color: '#8a7f7a' }}>在籍{members.filter(m => m.status === 'active').length}名 ／ 休止中{members.filter(m => m.status === 'inactive').length}名 ／ 退会{members.filter(m => m.status === 'left').length}名</div>
             <button style={btn('#2a2220', '#e8c84a')} onClick={openAddMember}>＋ メンバー追加</button>
           </div>
           <div style={{ background: 'white', borderRadius: '10px', padding: '18px 22px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
@@ -1307,7 +1307,7 @@ export default function Admin() {
                 <tbody>
                   {members.map(m => (
                     <tr key={m.id} style={{ borderBottom: '1px solid #f0ebe5' }}>
-                      <td style={{ padding: '9px 12px', fontWeight: '500', whiteSpace: 'nowrap' }}>{m.name}</td>
+                      <td style={{ padding: '9px 12px', fontWeight: '500', whiteSpace: 'nowrap' }}>{m.name}{m.status === 'left' && <span style={{ marginLeft: '6px', background: '#f0ebe5', color: '#8a7f7a', fontSize: '10px', fontWeight: '700', padding: '1px 6px', borderRadius: '3px' }}>退会</span>}</td>
                       <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>{teamBadge(m.team)}</td>
                       <td style={{ padding: '9px 12px' }}>{m.jersey_home ? <span style={{ background: '#f0f0f0', color: '#555', fontSize: '12px', fontWeight: '700', padding: '2px 8px', borderRadius: '4px', border: '1px solid #ccc' }}>#{m.jersey_home}</span> : '－'}</td>
                       <td style={{ padding: '9px 12px' }}>{m.jersey_away ? <span style={{ background: '#d4f4e0', color: '#1a7a40', fontSize: '12px', fontWeight: '700', padding: '2px 8px', borderRadius: '4px' }}>#{m.jersey_away}</span> : '－'}</td>
@@ -1484,7 +1484,7 @@ export default function Admin() {
                 <div style={{ color: '#8a7f7a', fontSize: '13px' }}>役職の登録がありません</div>
               )}
               {orgChart.filter(o => o.section === sectionKey).map(o => {
-                const memberNames = (o.member_ids || []).map(id => members.find(m => m.id === id)?.name).filter(Boolean)
+                const memberNames = (o.member_ids || []).map(id => { const mm = members.find(m => m.id === id); return mm ? mm.name + (mm.status === 'left' ? '（退会）' : '') : null }).filter(Boolean)
                 const extraNames = o.names ? o.names.split(/[、,]/).map(s => s.trim()).filter(Boolean) : []
                 const allNames = [...memberNames, ...extraNames]
                 return (
@@ -1527,7 +1527,7 @@ export default function Admin() {
                   <input style={{ ...inputStyle, marginBottom: '6px' }} value={orgMemberSearch} onChange={e => setOrgMemberSearch(e.target.value)} placeholder="名前で検索" />
                   <div style={{ border: '1.5px solid #e0dbd5', borderRadius: '6px', maxHeight: '190px', overflowY: 'auto', padding: '4px 10px' }}>
                     {members
-                      .filter(m => !orgMemberSearch || m.name?.includes(orgMemberSearch))
+                      .filter(m => (m.status !== 'left' || orgForm.member_ids.includes(m.id)) && (!orgMemberSearch || m.name?.includes(orgMemberSearch)))
                       .sort((a, b) => (a.team || '').localeCompare(b.team || '') || (a.name || '').localeCompare(b.name || ''))
                       .map(m => (
                         <label key={m.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0', fontSize: '12.5px', cursor: 'pointer' }}>
