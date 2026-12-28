@@ -42,9 +42,9 @@ export default async function handler(req, res) {
   const admin = createClient(supabaseUrl, serviceRoleKey)
 
   const { data: callerProfile, error: profileError } = await admin
-    .from('profiles').select('role').eq('id', caller.id).single()
-  if (profileError || callerProfile?.role !== 'admin') {
-    return res.status(403).json({ error: '管理者のみ実行できます' })
+    .from('profiles').select('role, contacts_viewer').eq('id', caller.id).single()
+  if (profileError || callerProfile?.role !== 'admin' || !callerProfile?.contacts_viewer) {
+    return res.status(403).json({ error: '入部申請を扱える担当のみ実行できます' })
   }
 
   const body = typeof req.body === 'string' ? safeJson(req.body) : req.body
