@@ -964,7 +964,7 @@ export default function Admin() {
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: '760px' }}>
                 <thead>
-                  <tr>{[...['名前','チーム','ポジション','生年','入部','支払区分','ステータス'], ...(isTreasurerAdmin ? ['管理者権限'] : []), '操作'].map((h, i) => (
+                  <tr>{[...['名前','チーム','ポジション','生年','入部','部員番号','支払区分','ステータス'], ...(isTreasurerAdmin ? ['管理者権限'] : []), '操作'].map((h, i) => (
                     <th key={h} style={{ background: '#2a2220', color: '#e8c84a', padding: '9px 12px', textAlign: 'left', fontSize: '12px', whiteSpace: 'nowrap', ...(i === 0 ? { position: 'sticky', left: 0, zIndex: 3 } : {}) }}>{h}</th>
                   ))}</tr>
                 </thead>
@@ -982,6 +982,7 @@ export default function Admin() {
                       </td>
                       <td style={{ padding: '9px 12px', color: '#8a7f7a', whiteSpace: 'nowrap' }}>{m.birth_year ? `${m.birth_year}年${m.birth_month ? m.birth_month + '月' : ''}${m.birth_day ? m.birth_day + '日' : ''}` : '－'}</td>
                       <td style={{ padding: '9px 12px', color: '#8a7f7a', whiteSpace: 'nowrap' }}>{m.joined_at ? m.joined_at.slice(0,7).replace('-','/') : '－'}</td>
+                      <td style={{ padding: '9px 12px', color: m.member_no ? '#2a2220' : '#b0a89f', fontWeight: m.member_no ? '600' : '400', whiteSpace: 'nowrap' }}>{m.member_no || '－'}</td>
                       <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
                         <span style={{ background: m.dues_type === 'spot' ? '#fff3cd' : '#e8e0d8', color: m.dues_type === 'spot' ? '#856404' : '#8a7f7a', fontSize: '10.5px', fontWeight: '600', padding: '2px 6px', borderRadius: '4px' }}>
                           {m.dues_type === 'spot' ? '都度払い' : '月額払い'}
