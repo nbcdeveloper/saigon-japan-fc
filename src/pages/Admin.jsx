@@ -147,8 +147,10 @@ export default function Admin() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { setLoading(false); return }
     setCurrentUserId(user.id)
-    const { data } = await supabase.from('profiles').select('role, is_treasurer, lineup_editor_u40, lineup_editor_o40').eq('id', user.id).single()
-    if (data?.role === 'admin') {
+    const { data } = await supabase.from('profiles').select('role, status, is_treasurer, lineup_editor_u40, lineup_editor_o40').eq('id', user.id).single()
+    // 退会者（status=left）は、管理者権限・担当権限が残っていても使えないようにする（安全装置）
+    const isRetired = data?.status === 'left'
+    if (data?.role === 'admin' && !isRetired) {
       setIsAdmin(true)
       fetchPendingEntries()
       fetchMembers()
@@ -161,16 +163,16 @@ export default function Admin() {
       fetchSefaStandings()
       fetchSefaTopScorers()
     }
-    if (data?.is_treasurer) {
+    if (data?.is_treasurer && !isRetired) {
       setIsTreasurer(true)
       fetchWallets()
       fetchTransactions()
     }
-    if (data?.lineup_editor_u40) setIsLineupEditorU40(true)
-    if (data?.lineup_editor_o40) setIsLineupEditorO40(true)
+    if (data?.lineup_editor_u40 && !isRetired) setIsLineupEditorU40(true)
+    if (data?.lineup_editor_o40 && !isRetired) setIsLineupEditorO40(true)
     // 備品担当フラグは別クエリで取得（列が未作成でも管理者画面全体が使えなくならないようにするため）
     const { data: eq, error: eqErr } = await supabase.from('profiles').select('equipment_editor_u40, equipment_editor_o40').eq('id', user.id).single()
-    if (!eqErr && eq) {
+    if (!eqErr && eq && !isRetired) {
       if (eq.equipment_editor_u40) setIsEquipmentEditorU40(true)
       if (eq.equipment_editor_o40) setIsEquipmentEditorO40(true)
     }
@@ -572,7 +574,9 @@ export default function Admin() {
       dual_team: !!memberForm.dual_team,
     }
     if (editMember) {
-      const { error: updateError } = await supabase.from('profiles').update(profileData).eq('id', editMember.id)
+      const retiring = editMember.status !== 'left' && memberForm.status === 'left'
+      if (retiring && editMember.id === currentUserId) return alert('自分自身は退会にできません')
+      const { error: updateError } = await supabase.from('profiles').update(retiring ? { ...profileData, ...RETIRE_RESET } : profileData).eq('id', editMember.id)
       if (updateError) return alert('保存に失敗しました: ' + updateError.message)
     } else {
       if (!memberForm.email || !memberForm.password) return alert('新規追加にはメールとパスワードが必要です')
@@ -600,14 +604,18 @@ export default function Admin() {
     fetchMembers()
   }
 
+  // 退会時に外す権限（管理者・会計・試合メンバー編成・備品担当）
+  const RETIRE_RESET = { role: 'member', is_treasurer: false, lineup_editor_u40: false, lineup_editor_o40: false, equipment_editor_u40: false, equipment_editor_o40: false }
+
   // 退会処理／在籍への復帰（プロフィールやログインアカウントは削除せず、過去の試合結果・出席記録・部費記録などはすべて保持したまま一覧から外す）
   const toggleMemberStatus = async (m) => {
     if (m.status === 'left') {
       const { error } = await supabase.from('profiles').update({ status: 'active' }).eq('id', m.id)
       if (error) return alert('復帰処理に失敗しました: ' + error.message)
     } else {
-      if (!window.confirm(`${m.name}さんを退会処理しますか？\n\n・ログインアカウントやプロフィールは削除されません\n・過去の試合結果・出席記録・部費記録などはすべて保持されます\n・メンバー一覧には表示されなくなります（管理者画面ではいつでも「在籍」に戻せます）\n・使用していた背番号は他のメンバーが選択できるようになります`)) return
-      const { error } = await supabase.from('profiles').update({ status: 'left' }).eq('id', m.id)
+      if (m.id === currentUserId) return alert('自分自身は退会処理できません')
+      if (!window.confirm(`${m.name}さんを退会処理しますか？\n\n・ログインアカウントやプロフィールは削除されません\n・過去の試合結果・出席記録・部費記録などはすべて保持されます\n・メンバー一覧には表示されなくなります（管理者画面ではいつでも「在籍」に戻せます）\n・使用していた背番号は他のメンバーが選択できるようになります\n・管理者権限・担当権限（会計／編成／備品）は外れます（復帰しても自動では戻りません）`)) return
+      const { error } = await supabase.from('profiles').update({ status: 'left', ...RETIRE_RESET }).eq('id', m.id)
       if (error) return alert('退会処理に失敗しました: ' + error.message)
     }
     fetchMembers()
