@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
+import MemberCard from '../components/MemberCard'
 
 const inputStyle = {
   width: '100%', padding: '8px 10px', border: '1.5px solid #e0dbd5',
@@ -149,6 +150,7 @@ export default function MyPage() {
       )}
 
       {/* プロフィール編集 */}
+      <MemberCard />
       <div style={{ background: 'white', borderRadius: '10px', padding: '22px 24px', marginBottom: '18px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
         <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '17px', letterSpacing: '1.5px', marginBottom: '16px' }}>
           👤 プロフィール編集
