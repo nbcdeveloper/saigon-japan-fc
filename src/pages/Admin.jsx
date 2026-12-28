@@ -122,6 +122,7 @@ export default function Admin() {
   const [isLineupEditorO40, setIsLineupEditorO40] = useState(false)
   const [isEquipmentEditorU40, setIsEquipmentEditorU40] = useState(false)
   const [pendingEntries, setPendingEntries] = useState(0)
+  const [canViewContacts, setCanViewContacts] = useState(false) // 連絡先（入部申請・部員情報）を見られる担当か
   const [isEquipmentEditorO40, setIsEquipmentEditorO40] = useState(false)
   const [currentUserId, setCurrentUserId] = useState(null)
   const [wallets, setWallets] = useState([])
@@ -176,6 +177,9 @@ export default function Admin() {
       if (eq.equipment_editor_u40) setIsEquipmentEditorU40(true)
       if (eq.equipment_editor_o40) setIsEquipmentEditorO40(true)
     }
+    // 連絡先を見られる担当フラグは別クエリで取得（列が未作成でも管理者画面全体が使えなくならないようにするため）
+    const { data: cv } = await supabase.from('profiles').select('contacts_viewer').eq('id', user.id).single()
+    if (cv?.contacts_viewer && data?.role === 'admin') setCanViewContacts(true)
     if (user.email === 'vespa9304@gmail.com') setIsTreasurerAdmin(true)
     setLoading(false)
   }
@@ -754,7 +758,7 @@ export default function Admin() {
   const TABS = [
     ['schedule', '📅 スケジュール'],
     ['members', '👥 メンバー'],
-    ['entries', pendingEntries > 0 ? `\u{1F4DD} 入部申請（${pendingEntries}）` : '\u{1F4DD} 入部申請'],
+    ...(canViewContacts ? [['entries', pendingEntries > 0 ? `\u{1F4DD} 入部申請（${pendingEntries}）` : '\u{1F4DD} 入部申請']] : []),
     ['matches', '🏆 試合結果'],
     ['sefa', '⚽ SEFA S11'],
     ['payments', '💴 部費'],
@@ -1569,7 +1573,7 @@ export default function Admin() {
       {/* 入部申請（フォームから届いた申込の承認・却下） */}
       {tab === 'roster' && isTreasurerAdmin && <AdminRoster members={members} />}
 
-      {tab === 'entries' && <AdminEntries onChanged={() => { fetchPendingEntries(); fetchMembers() }} />}
+      {tab === 'entries' && canViewContacts && <AdminEntries onChanged={() => { fetchPendingEntries(); fetchMembers() }} />}
 
       {/* 備品管理（U-40担当／O-40担当のみ編集可。芦田さんは担当者の管理のため常に表示） */}
       {tab === 'equipment' && (
