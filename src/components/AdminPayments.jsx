@@ -94,11 +94,21 @@ export default function AdminPayments({ members }) {
     </span>
   )
 
+  const leftBadge = (m) => m.status === 'left'
+    ? <span style={{ marginLeft: '6px', background: '#f0ebe5', color: '#8a7f7a', fontSize: '10px', fontWeight: '700', padding: '1px 6px', borderRadius: '3px' }}>退会</span>
+    : null
+
   const subTabStyle = (t) => ({
     padding: '7px 18px', fontSize: '12.5px', fontWeight: '600', cursor: 'pointer',
     border: 'none', borderBottom: subTab === t ? '2px solid #2a2220' : '2px solid transparent',
     background: 'transparent', color: subTab === t ? '#2a2220' : '#8a7f7a'
   })
+
+  // 退会者は表の最後にまとめる（並びは元の順番のまま）
+  const orderedMembers = [...members].sort((a, b) => (a.status === 'left') - (b.status === 'left'))
+  // 部費表：退会者は「その年の入金記録がある人」だけ表示（過去の履歴は残す／記録のない退会者は出さない）
+  const duesRows = orderedMembers.filter(m => m.status !== 'left' || Object.keys(dues[m.id] || {}).length > 0)
+  const hiddenLeftCount = members.length - duesRows.length
 
   if (loading) return <div style={{ color: '#8a7f7a', fontSize: '13px' }}>読み込み中...</div>
 
@@ -124,6 +134,7 @@ export default function AdminPayments({ members }) {
               </button>
             ))}
             {!duesLoaded && <span style={{ fontSize: '12px', color: '#8a7f7a' }}>読み込み中...</span>}
+            {duesLoaded && hiddenLeftCount > 0 && <span style={{ fontSize: '11.5px', color: '#8a7f7a', marginLeft: '8px' }}>※ 退会者{hiddenLeftCount}名は、この年の入金記録がないため非表示</span>}
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', minWidth: '900px' }}>
@@ -138,12 +149,12 @@ export default function AdminPayments({ members }) {
                 </tr>
               </thead>
               <tbody>
-                {members.map(m => {
+                {duesRows.map(m => {
                   const memberDues = dues[m.id] || {}
                   const paidCount = Object.values(memberDues).filter(d => d.paid).length
                   return (
-                    <tr key={m.id} style={{ borderBottom: '1px solid #f0ebe5' }}>
-                      <td style={{ padding: '9px 12px', fontWeight: '500', whiteSpace: 'nowrap', position: 'sticky', left: 0, zIndex: 1, background: 'white', boxShadow: '2px 0 4px rgba(0,0,0,0.06)' }}>{m.name}</td>
+                    <tr key={m.id} style={{ borderBottom: '1px solid #f0ebe5', ...(m.status === 'left' ? { opacity: 0.6 } : {}) }}>
+                      <td style={{ padding: '9px 12px', fontWeight: '500', whiteSpace: 'nowrap', position: 'sticky', left: 0, zIndex: 1, background: 'white', boxShadow: '2px 0 4px rgba(0,0,0,0.06)' }}>{m.name}{leftBadge(m)}</td>
                       <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>{teamBadge(m.team)}</td>
                       {Array.from({ length: 12 }, (_, i) => {
                         const month = i + 1
@@ -206,15 +217,15 @@ export default function AdminPayments({ members }) {
                 </tr>
               </thead>
               <tbody>
-                {members.map(m => {
+                {orderedMembers.map(m => {
                   const u = uniforms[m.id] || {}
                   const homeOk = u.home_collected || false
                   const awayOk = u.away_collected || false
                   const bothOk = homeOk && awayOk
                   const noneOk = !homeOk && !awayOk
                   return (
-                    <tr key={m.id} style={{ borderBottom: '1px solid #f0ebe5' }}>
-                      <td style={{ padding: '9px 12px', fontWeight: '500', whiteSpace: 'nowrap', position: 'sticky', left: 0, zIndex: 1, background: 'white', boxShadow: '2px 0 4px rgba(0,0,0,0.06)' }}>{m.name}</td>
+                    <tr key={m.id} style={{ borderBottom: '1px solid #f0ebe5', ...(m.status === 'left' ? { opacity: 0.6 } : {}) }}>
+                      <td style={{ padding: '9px 12px', fontWeight: '500', whiteSpace: 'nowrap', position: 'sticky', left: 0, zIndex: 1, background: 'white', boxShadow: '2px 0 4px rgba(0,0,0,0.06)' }}>{m.name}{leftBadge(m)}</td>
                       <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>{teamBadge(m.team)}</td>
                       <td style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>
                         <div onClick={() => toggleUniform(m.id, 'home')}
