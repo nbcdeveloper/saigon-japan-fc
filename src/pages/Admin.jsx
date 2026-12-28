@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
+import { fetchAllRows } from '../fetchAllRows'
 import AdminPayments from '../components/AdminPayments'
 import AdminMatchLineup from '../components/AdminMatchLineup'
 import AdminEquipment from '../components/AdminEquipment'
@@ -134,6 +135,7 @@ export default function Admin() {
   const [transactions, setTransactions] = useState([])
   const [txForm, setTxForm] = useState({ wallet_id: '', date: todayLocalStr(), type: 'income', category: '部費', customCategory: '', amount: '', memo: '' })
   const [txWalletFilter, setTxWalletFilter] = useState('all')
+  const [txYear, setTxYear] = useState(parseInt(todayLocalStr().slice(0, 4)))
   const [editingHolderId, setEditingHolderId] = useState(null)
   const [holderNameInput, setHolderNameInput] = useState('')
 
@@ -515,7 +517,7 @@ export default function Admin() {
   }
 
   const fetchTransactions = async () => {
-    const { data } = await supabase.from('accounting_transactions').select('*').order('date', { ascending: false }).order('created_at', { ascending: false })
+    const { data } = await fetchAllRows('accounting_transactions', '*', q => q.order('date', { ascending: false }).order('created_at', { ascending: false }))
     if (data) setTransactions(data)
   }
 
@@ -533,6 +535,17 @@ export default function Admin() {
   }
 
   const totalBalance = () => wallets.reduce((s, w) => s + walletBalance(w.id), 0)
+
+  // 会計の年度切替（一覧と収支は選んだ年だけ。財布の残高は全期間の累計のまま）
+  const thisTxYear = parseInt(todayLocalStr().slice(0, 4))
+  const txYears = Array.from(new Set([thisTxYear, ...transactions.map(t => parseInt((t.date || '').slice(0, 4))).filter(y => y > 2000)])).sort((a, b) => b - a)
+  const walletTx = transactions.filter(t => txWalletFilter === 'all' || t.wallet_id === txWalletFilter)
+  const shownTx = walletTx.filter(t => txYear === 'all' || (t.date || '').slice(0, 4) === String(txYear))
+  const sumTx = (list, type) => list.filter(t => t.type === type).reduce((s, t) => s + Number(t.amount), 0)
+  const txIncome = sumTx(shownTx, 'income')
+  const txExpense = sumTx(shownTx, 'expense')
+  const priorTx = txYear === 'all' ? [] : walletTx.filter(t => (t.date || '').slice(0, 4) < String(txYear))
+  const txOpening = wallets.filter(w => txWalletFilter === 'all' || w.id === txWalletFilter).reduce((s, w) => s + Number(w.starting_balance), 0) + sumTx(priorTx, 'income') - sumTx(priorTx, 'expense')
 
   const openHolderEdit = (w) => { setEditingHolderId(w.id); setHolderNameInput(w.holder_name) }
 
@@ -554,6 +567,8 @@ export default function Admin() {
       wallet_id: txForm.wallet_id, date: txForm.date, type: txForm.type, category, amount, memo: txForm.memo || null, created_by: user.id
     })
     setTxForm({ wallet_id: txForm.wallet_id, date: txForm.date, type: 'income', category: '部費', customCategory: '', amount: '', memo: '' })
+    // 記帳した取引が一覧に出るように、その取引の年に切り替える
+    setTxYear(y => y === 'all' ? y : parseInt(txForm.date.slice(0, 4)))
     fetchTransactions()
   }
 
@@ -1791,6 +1806,29 @@ export default function Admin() {
             </div>
           </div>
 
+          {/* 年の切替と収支 */}
+          <div style={{ marginBottom: '16px' }}>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
+              {[...txYears, 'all'].map(y => (
+                <button key={y} style={btn(txYear === y ? '#2a2220' : 'white', txYear === y ? '#e8c84a' : '#2a2220', { border: '1.5px solid #ddd', padding: '5px 14px', borderRadius: '16px' })} onClick={() => setTxYear(y)}>{y === 'all' ? '全期間' : `${y}年`}</button>
+              ))}
+            </div>
+            <div className="grid-4col" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '12px' }}>
+              {[
+                [txYear === 'all' ? '開始残高' : '年初の残高', txOpening, '#8a7f7a'],
+                ['収入', txIncome, '#1a7a40'],
+                ['支出', txExpense, '#c0392b'],
+                [txYear === 'all' || txYear >= thisTxYear ? '現在の残高' : '年末の残高', txOpening + txIncome - txExpense, '#2a2220'],
+              ].map(([label, val, color]) => (
+                <div key={label} style={{ background: 'white', borderRadius: '10px', padding: '12px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
+                  <div style={{ fontSize: '11px', color: '#8a7f7a' }}>{label}</div>
+                  <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '18px', color }}>{fmtVND(val)}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{ fontSize: '11px', color: '#8a7f7a', marginTop: '6px' }}>※ 下の財布ボタンを押すと、その財布だけの金額になります。上の財布一覧は現在の残高です。</div>
+          </div>
+
           {/* 取引履歴 */}
           <div style={{ background: 'white', borderRadius: '10px', padding: '18px 22px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
@@ -1810,10 +1848,10 @@ export default function Admin() {
                   ))}</tr>
                 </thead>
                 <tbody>
-                  {transactions.filter(t => txWalletFilter === 'all' || t.wallet_id === txWalletFilter).length === 0 && (
+                  {shownTx.length === 0 && (
                     <tr><td colSpan={7} style={{ padding: '20px', textAlign: 'center', color: '#8a7f7a' }}>取引記録がありません</td></tr>
                   )}
-                  {transactions.filter(t => txWalletFilter === 'all' || t.wallet_id === txWalletFilter).map(t => {
+                  {shownTx.map(t => {
                     const w = wallets.find(w => w.id === t.wallet_id)
                     return (
                       <tr key={t.id} style={{ borderBottom: '1px solid #f0ebe5' }}>
