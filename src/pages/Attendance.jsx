@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
+import { fetchAllRows } from '../fetchAllRows'
 
 const th = { background: '#2a2220', color: '#e8c84a', padding: '9px 12px', textAlign: 'left', fontSize: '12px', fontFamily: "'Bebas Neue', sans-serif", letterSpacing: '1px' }
 
@@ -24,7 +25,7 @@ export default function Attendance() {
     const [{ data: m }, { data: e }, { data: a }] = await Promise.all([
       supabase.from('profiles').select('id, name, team, status, dual_team').eq('status', 'active').order('team').order('name'),
       supabase.from('events').select('id, category, event_type, event_date'),
-      supabase.from('attendance').select('*'),
+      fetchAllRows('attendance', 'id, event_id, member_id, status'),
     ])
     if (m) setMembers(m)
     if (e) setEvents(e)

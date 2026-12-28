@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
+import { fetchAllRows } from '../fetchAllRows'
 
 // UTCではなくローカル時間（ベトナム時間）基準で「今日」の日付文字列を作る
 const todayLocalStr = () => {
@@ -60,6 +61,8 @@ export default function Dashboard() {
   const [birthdayMembers, setBirthdayMembers] = useState([])
   const [matches, setMatches] = useState([])
   const [unansweredCount, setUnansweredCount] = useState(0)
+  const thisYear = parseInt(todayLocalStr().slice(0, 4))
+  const [recordYear, setRecordYear] = useState(thisYear)
 
   useEffect(() => {
     fetchStats()
@@ -86,12 +89,13 @@ export default function Dashboard() {
   }
 
   const fetchMatches = async () => {
-    const { data } = await supabase.from('matches').select('team, score_us, score_them')
+    const { data } = await supabase.from('matches').select('team, score_us, score_them, match_date')
     if (data) setMatches(data)
   }
 
   const matchStats = (team) => {
-    const tm = team ? matches.filter(m => m.team === team) : matches
+    const inYear = matches.filter(m => (m.match_date || '').slice(0, 4) === String(recordYear))
+    const tm = team ? inYear.filter(m => m.team === team) : inYear
     return {
       w: tm.filter(m => m.score_us > m.score_them).length,
       d: tm.filter(m => m.score_us === m.score_them).length,
@@ -131,8 +135,9 @@ export default function Dashboard() {
 
   const fetchAttendance = async () => {
     const { data: members } = await supabase.from('profiles').select('id, name, team').eq('status', 'active')
-    const { data: evs } = await supabase.from('events').select('id, category')
-    const { data: att } = await supabase.from('attendance').select('*')
+    // 出席率は、今年の今日までのイベントで計算する（出席率ページと同じ数え方）
+    const { data: evs } = await supabase.from('events').select('id, category').gte('event_date', `${thisYear}-01-01`).lte('event_date', todayLocalStr())
+    const { data: att } = await fetchAllRows('attendance', 'id, event_id, member_id, status')
     if (!members || !evs || !att) return
     const calcRate = (memberId, team) => {
       const teamEvs = evs.filter(e => e.category === team || e.category === 'joint')
@@ -140,8 +145,8 @@ export default function Dashboard() {
       const present = att.filter(a => a.member_id === memberId && teamEvs.map(e => e.id).includes(a.event_id) && a.status === 'present').length
       return Math.round((present / teamEvs.length) * 100)
     }
-    setTopU40(members.filter(m => m.team === 'u40').map(m => ({ ...m, rate: calcRate(m.id, 'u40') })).sort((a, b) => b.rate - a.rate).slice(0, 5))
-    setTopO40(members.filter(m => m.team === 'o40').map(m => ({ ...m, rate: calcRate(m.id, 'o40') })).sort((a, b) => b.rate - a.rate).slice(0, 5))
+    setTopU40(!evs.some(e => e.category === 'u40' || e.category === 'joint') ? [] : members.filter(m => m.team === 'u40').map(m => ({ ...m, rate: calcRate(m.id, 'u40') })).sort((a, b) => b.rate - a.rate).slice(0, 5))
+    setTopO40(!evs.some(e => e.category === 'o40' || e.category === 'joint') ? [] : members.filter(m => m.team === 'o40').map(m => ({ ...m, rate: calcRate(m.id, 'o40') })).sort((a, b) => b.rate - a.rate).slice(0, 5))
   }
 
   const catInfo = (cat) => {
@@ -295,10 +300,16 @@ export default function Dashboard() {
 
         {/* 今期成績 */}
         <div style={statBox('#27ae60')}>
-          {matches.length === 0 ? (
+          {/* 年の切替 */}
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+            {Array.from(new Set([thisYear, ...matches.map(m => parseInt((m.match_date || '').slice(0, 4))).filter(y => y > 2000)])).sort((a, b) => b - a).map(y => (
+              <button key={y} onClick={() => setRecordYear(y)} style={{ padding: '2px 10px', borderRadius: '12px', border: '1.5px solid', borderColor: recordYear === y ? '#27ae60' : '#ddd', background: recordYear === y ? '#27ae60' : 'transparent', color: recordYear === y ? 'white' : '#8a7f7a', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}>{y}年</button>
+            ))}
+          </div>
+          {!matches.some(m => (m.match_date || '').slice(0, 4) === String(recordYear)) ? (
             <>
               <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '38px', lineHeight: 1 }}>－</div>
-              <div style={{ fontSize: '11.5px', color: '#8a7f7a', marginTop: '3px' }}>今期成績</div>
+              <div style={{ fontSize: '11.5px', color: '#8a7f7a', marginTop: '3px' }}>{recordYear}年の成績（試合なし）</div>
             </>
           ) : (
             <>
@@ -306,7 +317,7 @@ export default function Dashboard() {
                 {matchStats().w}<span style={{ fontSize: '16px', marginLeft: '2px' }}>勝</span>
               </div>
               <div style={{ fontSize: '11.5px', color: '#8a7f7a', marginTop: '2px', marginBottom: '8px' }}>
-                今期成績（{matchStats().w}勝{matchStats().d}分{matchStats().l}敗）
+                {recordYear}年の成績（{matchStats().w}勝{matchStats().d}分{matchStats().l}敗）
               </div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <span style={{ background: '#ede8f7', color: '#7b5ea7', fontSize: '11px', fontWeight: '700', padding: '2px 8px', borderRadius: '4px' }}>
@@ -341,7 +352,7 @@ export default function Dashboard() {
       <div className="grid-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '18px', marginBottom: '18px' }}>
         <div style={card}>
           <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '17px', letterSpacing: '1px', color: '#2a2220', marginBottom: '12px' }}>
-            <span style={{ color: '#7b5ea7' }}>■</span> U-40 出席率 トップ5
+            <span style={{ color: '#7b5ea7' }}>■</span> U-40 出席率 トップ5（{thisYear}年）
           </div>
           {topU40.length === 0 ? <div style={{ color: '#8a7f7a', fontSize: '12px' }}>データがありません</div> :
             topU40.map((m, i) => (
@@ -356,7 +367,7 @@ export default function Dashboard() {
         </div>
         <div style={card}>
           <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: '17px', letterSpacing: '1px', color: '#2a2220', marginBottom: '12px' }}>
-            <span style={{ color: '#2a5fa5' }}>■</span> O-40 出席率 トップ5
+            <span style={{ color: '#2a5fa5' }}>■</span> O-40 出席率 トップ5（{thisYear}年）
           </div>
           {topO40.length === 0 ? <div style={{ color: '#8a7f7a', fontSize: '12px' }}>データがありません</div> :
             topO40.map((m, i) => (
