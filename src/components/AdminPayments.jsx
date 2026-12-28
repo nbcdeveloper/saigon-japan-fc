@@ -72,6 +72,41 @@ export default function AdminPayments({ members }) {
     }
   }
 
+  // 半年分まとめて入金済みにする（半年払いの運用向け）。既に入金済みの月はそのまま、未入金・記録なしの月だけを更新する
+  const markHalfYear = async (m, half) => {
+    if (!duesLoaded) return
+    const months = half === 'first' ? [1, 2, 3, 4, 5, 6] : [7, 8, 9, 10, 11, 12]
+    const label = half === 'first' ? '1〜6月' : '7〜12月'
+    const memberDues = dues[m.id] || {}
+    const targets = months.filter(mo => !memberDues[mo]?.paid)
+    if (targets.length === 0) return alert(m.name + 'さんの' + year + '年' + label + 'は、すでにすべて入金済みです')
+    if (!window.confirm(m.name + 'さんの' + year + '年' + label + '（' + targets.length + 'か月分）を、入金済みにしますか？\n\n※ 間違えた月は、表の月をクリックして個別に戻せます')) return
+    const today = todayLocalStr()
+    const existingMonths = targets.filter(mo => memberDues[mo])
+    const newMonths = targets.filter(mo => !memberDues[mo])
+    const doneUpdated = []
+    let inserted = []
+    let failed = false
+    if (existingMonths.length > 0) {
+      const ids = existingMonths.map(mo => memberDues[mo].id)
+      const { data, error } = await supabase.from('dues').update({ paid: true, paid_at: today }).in('id', ids).select()
+      if (error || !data || data.length !== ids.length) failed = true
+      else doneUpdated.push(...existingMonths)
+    }
+    if (newMonths.length > 0) {
+      const { data, error } = await supabase.from('dues').insert(newMonths.map(mo => ({ member_id: m.id, year, month: mo, paid: true, paid_at: today }))).select()
+      if (error || !data) failed = true
+      else inserted = data
+    }
+    updateDues(prev => {
+      const cur = { ...(prev[m.id] || {}) }
+      doneUpdated.forEach(mo => { cur[mo] = { ...cur[mo], paid: true } })
+      inserted.forEach(r => { cur[r.month] = { paid: true, id: r.id } })
+      return { ...prev, [m.id]: cur }
+    })
+    if (failed) alert('一部の月を保存できませんでした。表を確認して、もう一度お試しください。')
+  }
+
   const toggleUniform = async (memberId, type) => {
     const existing = uniforms[memberId]
     const field = type === 'home' ? 'home_collected' : 'away_collected'
@@ -123,7 +158,7 @@ export default function AdminPayments({ members }) {
       {subTab === 'dues' && (
         <div style={{ background: 'white', borderRadius: '10px', padding: '18px 22px', boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
           <div style={{ fontSize: '12px', color: '#8a7f7a', marginBottom: '12px' }}>
-            月をクリックして入金済み（緑）↔ 未入金を切替。都度払いの方は「－」表示。
+            月をクリックして入金済み（緑）↔ 未入金を切替。都度払いの方は「－」表示。「上半期」「下半期」ボタンで、その半年分（6か月）をまとめて入金済みにできます。
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '12px' }}>
             <span style={{ fontSize: '12px', color: '#8a7f7a', fontWeight: '600' }}>年度</span>
@@ -188,7 +223,7 @@ export default function AdminPayments({ members }) {
                             {m.dues_type === 'spot' ? '都度' : '月額'}
                           </span>
                           {m.dues_type === 'monthly' && (
-                            <span style={{ fontSize: '10px', color: '#8a7f7a' }}>{paidCount}/12</span>
+                            <><span style={{ fontSize: '10px', color: '#8a7f7a' }}>{paidCount}/12</span><div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}><button onClick={() => markHalfYear(m, 'first')} title="1〜6月をまとめて入金済みにする" style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '4px', border: '1px solid #e0dbd5', background: 'white', color: '#2a2220', cursor: 'pointer', whiteSpace: 'nowrap' }}>上半期</button><button onClick={() => markHalfYear(m, 'second')} title="7〜12月をまとめて入金済みにする" style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '4px', border: '1px solid #e0dbd5', background: 'white', color: '#2a2220', cursor: 'pointer', whiteSpace: 'nowrap' }}>下半期</button></div></>
                           )}
                         </div>
                       </td>
